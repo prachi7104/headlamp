@@ -1,0 +1,45 @@
+name: Verify 10047
+on:
+  push:
+    branches: [exp-headlamp-10047-intervals]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 91ffcb98cce6fe8f741c46eb6a720b7a04fa8667
+          persist-credentials: false
+      - name: Verify exact candidate
+        id: candidate
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "91ffcb98cce6fe8f741c46eb6a720b7a04fa8667"
+          git log -1 --format=%H
+          git diff --exit-code
+          echo "37958bc2ec9dfc4b2b2e9cd3998997ab0173d8542162f5c629dca4a868926455  frontend/src/lib/k8s/api/v1/metricsApi.ts" | sha256sum --check
+          echo "77cb970bdb056285f4bc28bb3919e50f68dee419650a6f764b394885c7e99951  frontend/src/lib/k8s/api/v1/metricsApi.polling.test.ts" | sha256sum --check
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Install locked dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: npm run frontend:install:ci
+      - name: Poll ordering and node integration
+        working-directory: frontend
+        run: npm test -- --run --maxWorkers=2 src/lib/k8s/api/v1/metricsApi.polling.test.ts src/lib/k8s/node.test.ts src/lib/k8s/api/v1/clusterRequests.test.ts src/lib/k8s/api/v1/clusterRequests.failures.test.ts
+      - name: Type check
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        working-directory: frontend
+        run: npm run tsc
+      - name: Lint and formatting
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        working-directory: frontend
+        run: |
+          node_modules/.bin/eslint --rulesdir eslint-rules -c .eslintrc.ci.cjs --max-warnings 0 src/lib/k8s/api/v1/metricsApi{,.polling.test}.ts
+          node_modules/.bin/prettier --config package.json --check src/lib/k8s/api/v1/metricsApi{,.polling.test}.ts
